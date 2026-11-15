@@ -2015,6 +2015,9 @@ const LNW_COLOR = '#15803d';  // liquid net worth bars
 // orange sits ΔE 3.7 from the liquid-net-worth green under protanopia — the palette
 // validator fails that pair outright. This trio passes every check.
 const DSR_COLOR = '#4a3aa7';
+// A ratio outside the locked 0–100% axis. Uses the reserved "critical" status red,
+// always paired with an off-scale triangle and the printed value, never color alone.
+const DSR_OFF_SCALE_COLOR = '#d03b3b';
 
 function renderNetWorthChart() {
   const box = $('nwChart');
@@ -2081,7 +2084,10 @@ function renderNetWorthChart() {
   const cx = (i) => L + (i + 0.5) * bandW;
   const y = (v) => T + (1 - (v - lo) / (hi - lo)) * ihTop;
 
-  const ratioScale = niceScale(showRatio ? Math.min(0, ...ratios) : 0, showRatio ? Math.max(0.5, Math.max(...ratios) * 1.1) : 1, 2);
+  // Locked to 0–100%: a month where debt payments exceed income is a rare
+  // exception and shouldn't set the scale for every other month. Values outside
+  // the range are pinned to the edge and marked (see the ratio marks below).
+  const ratioScale = { lo: 0, hi: 1, ticks: [0, 0.5, 1] };
   const ry = (v) => ratioTop + (1 - (v - ratioScale.lo) / (ratioScale.hi - ratioScale.lo)) * ihBot;
 
   const fmtCompact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
@@ -2144,13 +2150,28 @@ function renderNetWorthChart() {
     columns.forEach((c, i) => {
       if (c.dsr === null) return;
       const sel = c.key === month;
+      const when = esc(c.isYear ? c.key.slice(0, 4) : monthLabel(c.key));
+      const stroke = '" stroke="' + (sel ? 'var(--text)' : 'var(--card)') + '" stroke-width="2">';
+      const over = c.dsr > ratioScale.hi, under = c.dsr < ratioScale.lo;
+      const px = cx(i), py = ry(Math.min(ratioScale.hi, Math.max(ratioScale.lo, c.dsr)));
+      if (over || under) {
+        // Off the scale: pinned to the edge as a red triangle pointing past it,
+        // with the real value written beside it — shape and label carry the
+        // meaning, so it doesn't rely on the color alone.
+        const t = sel ? 8 : 7, dir = over ? -1 : 1;
+        const pts = px + ',' + (py + dir * t) + ' ' + (px + t) + ',' + (py - dir * t * 0.6) + ' ' + (px - t) + ',' + (py - dir * t * 0.6);
+        svg += '<polygon points="' + pts + '" fill="' + DSR_OFF_SCALE_COLOR + stroke +
+          '<title>Debt service ratio — ' + when + ': ' + fmtPct(c.dsr) + ' (' + (over ? 'above 100%' : 'below 0%') + ', pinned to the edge)</title></polygon>' +
+          '<text x="' + (px + t + 4) + '" y="' + (py + 4) + '" font-size="12" font-weight="600" fill="var(--text)">' + fmtPct(c.dsr) + '</text>';
+        return;
+      }
       const d = sel ? 7 : 5.5;
-      const px = cx(i), py = ry(c.dsr);
       const pts = px + ',' + (py - d) + ' ' + (px + d) + ',' + py + ' ' + px + ',' + (py + d) + ' ' + (px - d) + ',' + py;
-      svg += '<polygon points="' + pts + '" fill="' + DSR_COLOR + '" stroke="' + (sel ? 'var(--text)' : 'var(--card)') + '" stroke-width="2">' +
-        '<title>Debt service ratio — ' + esc(c.isYear ? c.key.slice(0, 4) : monthLabel(c.key)) + ': ' + fmtPct(c.dsr) + '</title></polygon>';
+      svg += '<polygon points="' + pts + '" fill="' + DSR_COLOR + stroke +
+        '<title>Debt service ratio — ' + when + ': ' + fmtPct(c.dsr) + '</title></polygon>';
     });
   }
+  const anyOffScale = showRatio && ratios.some((v) => v > ratioScale.hi || v < ratioScale.lo);
 
   const legend = '<div class="nw-legend">' +
     '<span class="item"><span class="swatch bar" style="background:' + NW_COLOR + '"></span>Net worth</span>' +
@@ -2161,6 +2182,9 @@ function renderNetWorthChart() {
   caption += showRatio
     ? ' The ratio below is debt payments ÷ income for the same period' + (priorYears.length ? ' (prior years use that whole year’s totals)' : '') + '; lower is better.'
     : ' Tag categories as <b>debt</b> under Manage categories on the Income Statement to see your debt service ratio here.';
+  if (anyOffScale) {
+    caption += ' <span style="color:' + DSR_OFF_SCALE_COLOR + '">▲</span> marks a ratio off the 0–100% scale (above 100% means debt payments exceeded income); it’s pinned to the edge with the actual ratio beside it.';
+  }
   box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Net worth and liquid net worth by month, with debt service ratio">' + svg + '</svg>' +
     legend + '<div class="muted small" style="margin-top:6px">' + caption + '</div>';
 }
