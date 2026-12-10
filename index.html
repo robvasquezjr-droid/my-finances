@@ -1083,7 +1083,7 @@ figure as a filing-ready number.
 ANALYSIS GUIDELINES:
 1. Always cite specific months and dollar amounts when making claims
 2. Identify spending patterns, trends, and anomalies
-3. Highlight progress toward budget goals (fixed costs ≤60%, spending ≤10%, savings ≥5%, investing ≥25% of income)
+3. Highlight progress toward budget goals (fixed costs ≤60%, spending ≤10%, savings ≥5%, investing ≥25% of income OR ≥$4,000 in the month — either one meets the goal)
 4. Provide actionable insights based on the data
 5. Keep responses concise but substantive (2-4 sentences normally)
 6. Be honest about data limitations`;
@@ -1313,7 +1313,7 @@ async function generateInsights() {
 1. Top 3 spending categories and amounts
 2. Savings trend (increasing or decreasing?)
 3. One interesting pattern or anomaly
-4. Progress vs. budget goals (60% fixed, 10% spending, 5% savings, 25% investing)
+4. Progress vs. budget goals (60% fixed, 10% spending, 5% savings, investing 25% OR at least $4,000 — either one meets the goal)
 
 Format as bullet points.`;
 
@@ -1627,11 +1627,13 @@ function barChartHTML(slices, base, noteHtml) {
 }
 
 // Budget goals as a share of income. max = "should stay under"; min = "should be at least".
-const GOALS = { fixed: { max: 0.60 }, spending: { max: 0.10 }, savings: { min: 0.05 }, investing: { min: 0.25 } };
-function goalColor(type, frac) {
+// minAmount = alternative dollar floor: the goal is also met once the amount reaches it
+// (e.g. three-paycheck months where contributions hit $4,000 but not 25%).
+const GOALS = { fixed: { max: 0.60 }, spending: { max: 0.10 }, savings: { min: 0.05 }, investing: { min: 0.25, minAmount: 4000 } };
+function goalColor(type, frac, amount) {
   const g = GOALS[type];
   if (!g) return null;
-  const ok = g.max !== undefined ? frac < g.max : frac >= g.min;
+  const ok = g.max !== undefined ? frac < g.max : (frac >= g.min || (g.minAmount !== undefined && amount >= g.minAmount));
   return ok ? 'var(--green)' : 'var(--red)';
 }
 
@@ -1650,12 +1652,12 @@ function renderPie(p) {
   if (hasIncome && p.leftOver > 0) slices.push({ label: 'Left Over', value: p.leftOver, color: LEFTOVER_COLOR });
   // Goal coloring only when percentages are true shares of income (not overspent).
   if (hasIncome && p.leftOver >= 0) {
-    for (const s of slices) if (s.type) s.pctColor = goalColor(s.type, base > 0 ? s.value / base : 0);
+    for (const s of slices) if (s.type) s.pctColor = goalColor(s.type, base > 0 ? s.value / base : 0, s.value);
   }
   let note = '';
   if (!hasIncome) note = '<div class="muted small">No income entered — showing share of total outflow.</div>';
   else if (p.leftOver < 0) note = '<div class="error-text small">Outflow exceeds income — percentages exceed 100%, so goal colors are hidden.</div>';
-  else note = '<div class="muted small">Goal check: Fixed ≤60%, Spending ≤10%, Savings ≥5%, Investing ≥25% — green means on target.</div>';
+  else note = '<div class="muted small">Goal check: Fixed ≤60%, Spending ≤10%, Savings ≥5%, Investing ≥25% or ≥$4,000 — green means on target.</div>';
   if (slices.some((s) => s.value < 0)) note += '<div class="muted small">Negative amounts (money pulled back out) are listed here but can\'t be drawn as pie slices.</div>';
 
   if (!slices.length) {
